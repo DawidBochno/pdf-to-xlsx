@@ -202,10 +202,20 @@ def gui():
     import tkinter as tk
     from tkinter import filedialog, ttk, scrolledtext
 
+    try:  # ostry tekst na ekranach ze skalowaniem 125/150%
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except (AttributeError, OSError):
+        pass
     root = tk.Tk()
     root.title("PDF -> XLSX")
-    root.geometry("780x580")
-    pad = dict(padx=6, pady=3)
+    skala = root.winfo_fpixels("1i") / 96
+    px = lambda n: int(n * skala)
+    ekran = lambda w, h: (min(px(w), root.winfo_screenwidth() - 40),
+                          min(px(h), root.winfo_screenheight() - 80))
+    root.geometry("%dx%d" % ekran(820, 600))
+    root.minsize(*ekran(720, 480))
+    m, gap = px(12), px(4)  # margines okna, odstep
 
     cfg = load_config()
     v_in = tk.StringVar(value=cfg.get("last_in", ""))
@@ -219,61 +229,79 @@ def gui():
     v_rep = tk.BooleanVar(value=True)
     v_num = tk.BooleanVar(value=True)
 
+    # --- wejscie: etykieta | pole (rozciaga sie) | przyciski
     f = ttk.Frame(root)
-    f.pack(fill="x", **pad)
+    f.pack(fill="x", padx=m, pady=(m, 0))
+    f.columnconfigure(1, weight=1)
 
-    ttk.Label(f, text="Plik PDF lub folder:").grid(row=0, column=0, sticky="w", **pad)
-    ttk.Entry(f, textvariable=v_in, width=60).grid(row=0, column=1, columnspan=3, **pad)
-    ttk.Button(f, text="Plik...", command=lambda: v_in.set(
-        filedialog.askopenfilename(filetypes=[("PDF", "*.pdf")]) or v_in.get())
-    ).grid(row=0, column=4, **pad)
-    ttk.Button(f, text="Folder...", command=lambda: v_in.set(
-        filedialog.askdirectory() or v_in.get())).grid(row=0, column=5, **pad)
+    def pole(r, txt, var):
+        ttk.Label(f, text=txt).grid(row=r, column=0, sticky="w", padx=(0, 2 * gap), pady=gap)
+        w = ttk.Entry(f, textvariable=var)
+        w.grid(row=r, column=1, sticky="ew", pady=gap)
+        return w
 
-    ttk.Label(f, text="Folder wyjsciowy:").grid(row=1, column=0, sticky="w", **pad)
-    ttk.Entry(f, textvariable=v_out, width=60).grid(row=1, column=1, columnspan=3, **pad)
-    ttk.Button(f, text="Wybierz...", command=lambda: v_out.set(
-        filedialog.askdirectory() or v_out.get())).grid(row=1, column=4, **pad)
+    def przycisk(r, c, txt, akcja):
+        ttk.Button(f, text=txt, command=akcja).grid(row=r, column=c, sticky="ew", padx=(2 * gap, 0), pady=gap)
 
-    ttk.Label(f, text="Tryb:").grid(row=2, column=0, sticky="w", **pad)
-    ttk.Combobox(f, textvariable=v_mode, width=10, state="readonly",
-                 values=["auto", "tabele", "wiersze"]).grid(row=2, column=1,
-                                                            sticky="w", **pad)
-    ttk.Label(f, text="auto: linie tabeli, a gdy ich brak - podzial po wspolrzednych"
-              ).grid(row=2, column=2, columnspan=4, sticky="w", **pad)
+    pole(0, "Plik PDF lub folder:", v_in)
+    przycisk(0, 2, "Plik...", lambda: v_in.set(
+        filedialog.askopenfilename(filetypes=[("PDF", "*.pdf")]) or v_in.get()))
+    przycisk(0, 3, "Folder...", lambda: v_in.set(filedialog.askdirectory() or v_in.get()))
+    pole(1, "Folder wyników:", v_out)
+    przycisk(1, 2, "Wybierz...", lambda: v_out.set(filedialog.askdirectory() or v_out.get()))
+    ttk.Label(f, text="Tryb:").grid(row=2, column=0, sticky="w", pady=gap)
+    t = ttk.Frame(f)
+    t.grid(row=2, column=1, columnspan=3, sticky="w", pady=gap)
+    ttk.Combobox(t, textvariable=v_mode, width=10, state="readonly",
+                 values=["auto", "tabele", "wiersze"]).pack(side="left")
+    ttk.Label(t, text="auto: linie tabeli, a gdy ich brak - podział po współrzędnych",
+              foreground="#595959").pack(side="left", padx=(2 * gap, 0))
 
-    g = ttk.LabelFrame(root, text="Naglowek / stopka i podzial")
-    g.pack(fill="x", **pad)
-    opts = [("Obetnij gore [pt]:", v_top, "wysokosc naglowka"),
-            ("Obetnij dol [pt]:", v_bot, "wysokosc stopki"),
+    g = ttk.LabelFrame(root, text="Nagłówek / stopka i podział", padding=gap)
+    g.pack(fill="x", padx=m, pady=(2 * gap, 0))
+    opts = [("Obetnij górę [pt]:", v_top, "wysokość nagłówka"),
+            ("Obetnij dół [pt]:", v_bot, "wysokość stopki"),
             ("Tolerancja wiersza [pt]:", v_ytol, "scalanie linii w jeden wiersz"),
-            ("Min. przerwa kolumny [pt]:", v_gap, "podzial na kolumny")]
+            ("Min. przerwa kolumny [pt]:", v_gap, "podział na kolumny")]
     for i, (lab, var, hint) in enumerate(opts):
         r, c = i // 2, (i % 2) * 3
-        ttk.Label(g, text=lab).grid(row=r, column=c, sticky="w", **pad)
-        ttk.Entry(g, textvariable=var, width=7).grid(row=r, column=c + 1, **pad)
-        ttk.Label(g, text=hint, foreground="#666").grid(row=r, column=c + 2,
-                                                        sticky="w", **pad)
+        ttk.Label(g, text=lab).grid(row=r, column=c, sticky="w", padx=(0 if c == 0 else 2 * m, gap), pady=gap)
+        ttk.Entry(g, textvariable=var, width=7).grid(row=r, column=c + 1, pady=gap)
+        ttk.Label(g, text=hint, foreground="#595959").grid(row=r, column=c + 2, sticky="w",
+                                                           padx=(2 * gap, 0), pady=gap)
 
     c = ttk.Frame(root)
-    c.pack(fill="x", **pad)
-    ttk.Checkbutton(c, text="Wszystkie strony na jednym arkuszu",
-                    variable=v_one).pack(side="left", **pad)
-    ttk.Checkbutton(c, text="Usun powtarzalne naglowki/stopki",
-                    variable=v_rep).pack(side="left", **pad)
-    ttk.Checkbutton(c, text="Konwertuj liczby", variable=v_num).pack(side="left", **pad)
+    c.pack(fill="x", padx=m, pady=(2 * gap, 0))
+    ttk.Checkbutton(c, text="Wszystkie strony na jednym arkuszu", variable=v_one).pack(side="left")
+    ttk.Checkbutton(c, text="Usuń powtarzalne nagłówki/stopki", variable=v_rep).pack(side="left", padx=2 * m)
+    ttk.Checkbutton(c, text="Konwertuj liczby", variable=v_num).pack(side="left")
 
-    log_box = scrolledtext.ScrolledText(root, height=18)
-    log_box.pack(fill="both", expand=True, **pad)
+    # --- pasek akcji: glowny przycisk zawsze pierwszy z lewej
+    h = ttk.Frame(root)
+    h.pack(fill="x", padx=m, pady=(m, 2 * gap))
+    btn = ttk.Button(h, text="Konwertuj", default="active", width=18)
+    btn.pack(side="left", ipady=gap)
+
+    def otworz_folder():
+        folder = v_out.get().strip('" ')
+        if not folder:
+            return log("Wskaz folder wyjsciowy.")
+        try:
+            os.makedirs(folder, exist_ok=True)
+            os.startfile(folder)
+        except OSError as e:
+            log("BLAD: nie mozna otworzyc folderu (%s)." % (e.strerror or e))
+
+    ttk.Button(h, text="Otwórz folder wyników", command=otworz_folder).pack(side="left", padx=(2 * gap, 0), ipady=gap)
+
+    log_box = scrolledtext.ScrolledText(root, height=8, font=("Consolas", 9))
+    log_box.pack(fill="both", expand=True, padx=m, pady=(0, m))
 
     def log(msg):
         def put():
             log_box.insert("end", str(msg) + "\n")
             log_box.see("end")
         root.after(0, put)
-
-    btn = ttk.Button(root, text="Konwertuj")
-    btn.pack(pady=6)
 
     def start():
         inp = v_in.get().strip('" ')
@@ -305,6 +333,15 @@ def gui():
         threading.Thread(target=work, daemon=True).start()
 
     btn.config(command=start)
+
+    def enter(ev):
+        if ev.widget.winfo_class() == "TButton":
+            ev.widget.invoke()
+        elif ev.widget.winfo_class() != "Text":
+            btn.invoke()
+
+    root.bind("<Return>", enter)
+    btn.focus_set()
 
     def on_close():
         save_config({"last_in": v_in.get(), "last_out": v_out.get()})
